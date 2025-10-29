@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ShoppingCart, Plus, Minus, Check, X, AlertCircle, Loader2 } from 'lucide-react';
+import { submitOrder, type OrderData } from './utils/api';
 
 interface MenuItem {
   id: string;
@@ -29,17 +30,18 @@ const App = () => {
   const [showConfirmation, setShowConfirmation] = useState(false);
   const [customerNotes, setCustomerNotes] = useState('');
 
-  // Load menu data (try from local file first, then fallback to hardcoded)
+  // Load menu data (try from API first, then fallback to hardcoded)
   const loadMenuData = async (): Promise<{items: MenuItem[]}> => {
     try {
-      // Try to load from menu_inventory.json first
-      const response = await fetch('/menu_inventory.json');
+      // Try to load from Netlify function first
+      const response = await fetch('/api/get-menu');
       if (response.ok) {
         const menuData = await response.json();
+        console.log('Using menu from Loyverse API');
         return menuData;
       }
     } catch (error) {
-      console.log('Menu file not found, using hardcoded menu');
+      console.log('Menu API failed, using hardcoded menu:', (error as Error).message);
     }
 
     // Fallback to hardcoded menu with correct prices and appetizing icons
@@ -178,31 +180,47 @@ const App = () => {
   const confirmOrder = async () => {
     setOrderStatus('submitting');
 
-    // Simulate API call to n8n webhook
-    const orderData = {
-      table: tableNumber,
-      items: cart.map(item => ({
-        variant_id: item.variant_id,
-        name: item.nameArabic,
-        quantity: item.quantity,
-        price: Math.round(item.price * 100), // Convert to cents
-      })),
-      total: Math.round(parseFloat(calculateTotal()) * 100),
-      notes: customerNotes,
-      timestamp: new Date().toISOString()
-    };
+    try {
+      // Prepare order data for Netlify function
+      const orderData: OrderData = {
+        table: tableNumber,
+        items: cart.map(item => ({
+          variant_id: item.variant_id,
+          name: item.nameArabic,
+          quantity: item.quantity,
+          price: Math.round(item.price * 100), // Convert to cents
+        })),
+        total: Math.round(parseFloat(calculateTotal()) * 100),
+        notes: customerNotes.trim(),
+        timestamp: new Date().toISOString(),
+      };
 
-    console.log('Order sent:', orderData);
+      console.log('📤 Sending order data to Netlify function:', orderData);
 
-    setTimeout(() => {
+      // Send to Netlify function (no CORS issues!)
+      const result = await submitOrder(orderData);
+
+      console.log('✅ SUCCESS! Order processed by Netlify function:', result);
+
+      // Show success message
       setOrderStatus('success');
       setCart([]);
       setCustomerNotes('');
+
       setTimeout(() => {
         setShowConfirmation(false);
         setOrderStatus(null);
       }, 3000);
-    }, 2000);
+
+    } catch (error) {
+      console.error('❌ Order failed:', (error as Error).message);
+
+      // Show error to user
+      alert('Failed to send order. Please try again or ask staff for help.');
+
+      setOrderStatus(null);
+      setShowConfirmation(false);
+    }
   };
 
   const cancelOrder = () => {
@@ -227,6 +245,11 @@ const App = () => {
       </div>
     );
   }
+
+  const initiateOAuth = async () => {
+    // Redirect to OAuth authorization endpoint
+    window.location.href = '/.netlify/functions/oauth-authorize';
+  };
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-pink-50 via-purple-50 to-pink-100 pb-32" dir="rtl">
@@ -254,15 +277,26 @@ const App = () => {
                 طاولة {tableNumber} 🧸
               </p>
             </div>
-            <div className="relative">
-              <div className="bg-gradient-to-r from-pink-400 to-purple-500 p-3 rounded-xl shadow-lg hover:shadow-xl transition-shadow">
-                <ShoppingCart className="w-6 h-6 text-white" />
+            <div className="flex items-center gap-3">
+              {/* OAuth Login Button */}
+              <button
+                onClick={initiateOAuth}
+                className="bg-gradient-to-r from-blue-400 to-indigo-500 text-white px-4 py-2 rounded-xl font-semibold text-sm hover:from-blue-500 hover:to-indigo-600 transition-all shadow-lg hover:shadow-xl transform hover:scale-105"
+                title="Log in with Loyverse"
+              >
+                🔐 Connect to Loyverse
+              </button>
+              {/* Shopping Cart */}
+              <div className="relative">
+                <div className="bg-gradient-to-r from-pink-400 to-purple-500 p-3 rounded-xl shadow-lg hover:shadow-xl transition-shadow">
+                  <ShoppingCart className="w-6 h-6 text-white" />
+                </div>
+                {cart.length > 0 && (
+                  <span className="absolute -top-1 -right-1 bg-gradient-to-r from-pink-500 to-red-500 text-white text-xs rounded-full w-6 h-6 flex items-center justify-center font-bold shadow-lg animate-bounce">
+                    {cart.reduce((sum, item) => sum + item.quantity, 0)}
+                  </span>
+                )}
               </div>
-              {cart.length > 0 && (
-                <span className="absolute -top-1 -right-1 bg-gradient-to-r from-pink-500 to-red-500 text-white text-xs rounded-full w-6 h-6 flex items-center justify-center font-bold shadow-lg animate-bounce">
-                  {cart.reduce((sum, item) => sum + item.quantity, 0)}
-                </span>
-              )}
             </div>
           </div>
         </div>
