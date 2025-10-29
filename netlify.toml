@@ -4,6 +4,15 @@
 
 [build.environment]
   NODE_VERSION = "18.17.0"
+  LOYVERSE_ACCESS_TOKEN = "197b2806872b40c6ac0ffcb67b91bb66"
+
+  # Optional: Create separate alert receipts for additional visibility
+  CREATE_POS_ALERT_RECEIPTS = "false"
+
+  # Optional: Configure POS alert system
+  POS_ALERT_EMPLOYEE_ID = "21ff9f20-d93b-484f-9146-3d05dc39d823"
+  ALERT_ITEM_VARIANT_ID = "202921d3-8ffd-47cc-bc93-532ec656b896"
+  ZERO_PAYMENT_TYPE_ID = "d3a6538c-5bc6-444b-a914-2d3c879cd7f5"
 
 [[redirects]]
   from = "/api/*"
