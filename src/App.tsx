@@ -188,7 +188,7 @@ const App = () => {
           variant_id: item.variant_id,
           name: item.nameArabic,
           quantity: item.quantity,
-          price: Math.round(item.price * 100), // Convert to cents
+          price: Math.round(item.price * 10), // Adjusted for Loyverse pricing
         })),
         total: Math.round(parseFloat(calculateTotal()) * 100),
         notes: customerNotes.trim(),

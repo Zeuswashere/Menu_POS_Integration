@@ -86,26 +86,35 @@ exports.handler = async (event, context) => {
 
     console.log('🔧 Using store ID:', LOYVERSE_CONFIG.STORE_ID);
 
-    // Transform order data into Loyverse receipt format
+    // Transform order data into Loyverse receipt format that appears as OPEN ORDER in KDS
+    // Try to create it as an unpaid/open order by using dining option or withholding payment
     const loyverseReceipt = {
       store_id: LOYVERSE_CONFIG.STORE_ID,
       employee_id: LOYVERSE_CONFIG.ONLINE_EMPLOYEE_ID,
       receipt_type: 'SALE',
       receipt_date: new Date().toISOString(),
-      order: `TABLE-${orderData.table}`,
-      source: 'QR_MENU_APP',
-      note: `Table ${orderData.table} QR Order${orderData.notes ? ` - ${orderData.notes}` : ''}`,
+      order: `QR_TABLE_${orderData.table}`,
+      source: 'QR_MENU_OPEN', // Different source for open orders
+      dining_option: 'TAKEAWAY', // KDS shows takeaway orders in pending section
+      note: `🚨 OPEN QR ORDER - Table ${orderData.table}
+📱 Status: WAITING PROCESSING
+⚡ Process immediately - customer at table
+${orderData.notes ? `Notes: ${orderData.notes}` : ''}
+
+🔄 To complete: Process in Loyverse POS/KDS and apply payment`,
       line_items: orderData.items.map(item => ({
-        variant_id: item.variant_id, // May fail if not real UUID, but that's expected
+        variant_id: item.variant_id,
         quantity: item.quantity,
-        price: item.price, // Already in cents
+        price: item.price, // In cents
         cost: 0,
-        line_note: ''
+        line_note: 'QR ORDER ITEM'
       })),
+      // NO PAYMENT - this should create an unpaid/open order that appears in KDS
+      // payments: [] // Empty array to create unpaid order
       payments: [{
         payment_type_id: LOYVERSE_CONFIG.PAY_AT_COUNTER_ID,
-        amount: orderData.total, // In cents
-        paid_at: new Date().toISOString()
+        amount: 0, // No payment yet - makes it open/unpaid
+        paid_at: null // No payment time - indicates pending
       }]
     };
 
@@ -152,6 +161,62 @@ exports.handler = async (event, context) => {
     // Success! Parse the response
     const result = await response.json();
     console.log('✅ Receipt created successfully:', result);
+
+    // IMMEDIATELY CREATE ALERT RECEIPT FOR STAFF NOTIFICATION
+    // This creates a second receipt that's highly visible and alerts staff
+    try {
+      console.log('🚨 Creating immediate ALERT receipt for staff notification...');
+
+      const alertReceipt = {
+        store_id: loyverseReceipt.store_id,
+        employee_id: loyverseReceipt.employee_id,
+        receipt_type: 'SALE',
+        receipt_date: new Date().toISOString(),
+        order: `ALERT-${result.receipt_number}`,
+        source: 'QR_ALERT_SYSTEM',
+        note: `🚨 QR ORDER ALERT - RECEIPT ${result.receipt_number} 🚨
+
+NEW QR ORDER - PROCESS IMMEDIATELY!
+Table: ${tableNumber}
+Items: ${orderData.items.length} items
+Total: ${orderData.total / 100} SAR
+Customer: Waiting at table
+Order Time: ${new Date().toLocaleTimeString()}
+Status: ✅ UNPAID - NEEDS PROCESSING
+
+⚡ Go to Loyverse POS/KDS now!`,
+        line_items: [{
+          variant_id: '202921d3-8ffd-47cc-bc93-532ec656b896',
+          quantity: 1,
+          price: 1, // 0.01 SAR alert fee
+          cost: 0,
+          line_note: 'SYSTEM ALERT NOTIFICATION'
+        }],
+        payments: [{
+          payment_type_id: LOYVERSE_CONFIG.PAY_AT_COUNTER_ID,
+          amount: 0, // No payment - makes it clearly an unpaid alert
+          paid_at: null
+        }]
+      };
+
+      const alertResponse = await fetch('https://api.loyverse.com/v1.0/receipts', {
+        method: 'POST',
+        headers: oauthHeaders,
+        body: JSON.stringify(alertReceipt)
+      });
+
+      if (alertResponse.ok) {
+        const alertResult = await alertResponse.json();
+        console.log('✅ ALERT receipt created:', alertResult.receipt_number);
+        console.log('🔥 ALERT RECEIPT:', `${alertResult.receipt_number} for order #${result.receipt_number}`);
+      } else {
+        const alertError = await alertResponse.text();
+        console.log('⚠️ Alert receipt creation failed:', alertError);
+      }
+
+    } catch (alertError) {
+      console.log('⚠️ Could not create alert receipt:', alertError.message);
+    }
 
     // Verify receipt was actually created by fetching it back
     if (result.receipt_id) {
